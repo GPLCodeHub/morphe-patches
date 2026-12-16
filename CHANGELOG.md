@@ -1,3 +1,9 @@
+## [1.1.3](https://github.com/GPLCodeHub/morphe-patches/compare/v1.1.2...v1.1.3) (2026-12-16)
+
+### 🐛 Bug Fixes
+
+* **brave:** remove blind bytecode nop and sanitize injected stub ([a9c65ac](https://github.com/GPLCodeHub/morphe-patches/commit/a9c65acae464c189b2c164de94e73956ea9cb9ad))
+
 ## [1.1.2](https://github.com/GPLCodeHub/morphe-patches/compare/v1.1.1...v1.1.2) (2026-12-16)
 
 ### 🐛 Bug Fixes
