@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-16T14:41:43",
-  "description": "## [1.1.1](https://github.com/GPLCodeHub/morphe-patches/compare/v1.1.0...v1.1.1) (2026-12-16)\n\n### 🐛 Bug Fixes\n\n* **brave:** dynamically locate phone and tablet toolbar layouts ([bbf8083](https://github.com/GPLCodeHub/morphe-patches/commit/bbf808375cfe4a872570522bee7d5b296972e3cc))",
-  "download_url": "https://github.com/GPLCodeHub/morphe-patches/releases/download/v1.1.1/patches-1.1.1.mpp",
+  "created_at": "2026-12-16T14:47:56",
+  "description": "## [1.1.2](https://github.com/GPLCodeHub/morphe-patches/compare/v1.1.1...v1.1.2) (2026-12-16)\n\n### 🐛 Bug Fixes\n\n* **brave:** match obfuscated tablet toolbar and extension stub ([c12a031](https://github.com/GPLCodeHub/morphe-patches/commit/c12a0316a33c70d3c28e7258853b478ba4940d3a))",
+  "download_url": "https://github.com/GPLCodeHub/morphe-patches/releases/download/v1.1.2/patches-1.1.2.mpp",
   "signature_download_url": "",
-  "version": "1.1.1"
+  "version": "1.1.2"
 }

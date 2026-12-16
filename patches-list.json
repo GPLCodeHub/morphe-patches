@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "patches": [
     {
       "name": "Block Quetta bundled extension installation",
@@ -650,7 +650,7 @@
     },
     {
       "name": "Show extension button on phone toolbar",
-      "description": "Injects extension_toolbar_container into phone toolbar layout without switching Brave to tablet layout.",
+      "description": "Injects extension toolbar container into phone toolbar layout without switching Brave to tablet layout.",
       "default": true,
       "dependencies": [
         "ResourcePatch"

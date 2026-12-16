@@ -1,3 +1,9 @@
+## [1.1.2](https://github.com/GPLCodeHub/morphe-patches/compare/v1.1.1...v1.1.2) (2026-12-16)
+
+### 🐛 Bug Fixes
+
+* **brave:** match obfuscated tablet toolbar and extension stub ([c12a031](https://github.com/GPLCodeHub/morphe-patches/commit/c12a0316a33c70d3c28e7258853b478ba4940d3a))
+
 ## [1.1.1](https://github.com/GPLCodeHub/morphe-patches/compare/v1.1.0...v1.1.1) (2026-12-16)
 
 ### 🐛 Bug Fixes
