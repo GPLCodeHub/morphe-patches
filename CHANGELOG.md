@@ -1,3 +1,9 @@
+## [1.1.0](https://github.com/GPLCodeHub/morphe-patches/compare/v1.0.0...v1.1.0) (2026-12-16)
+
+### ✨ New Features
+
+* **brave:** show extension button on phone toolbar ([bc5c6d8](https://github.com/GPLCodeHub/morphe-patches/commit/bc5c6d867d2deb6f0b7beab0221acf86fcea50ea))
+
 ## 1.0.0 (2026-12-16)
 
 ### 🐛 Bug Fixes
