@@ -1,5 +1,6 @@
 package app.morphe.patches.brave.extensions
 
+
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
