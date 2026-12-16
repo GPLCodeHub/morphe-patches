@@ -1,12 +1,8 @@
 package app.morphe.patches.brave.extensions
 
-import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
-import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.resourcePatch
-import com.android.tools.smali.dexlib2.Opcode
-import com.android.tools.smali.dexlib2.iface.instruction.OffsetInstruction
 import org.w3c.dom.Element
 
 private const val ANDROID_NS = "http://schemas.android.com/apk/res/android"
@@ -22,10 +18,7 @@ private val injectExtensionButtonResourcePatch = resourcePatch {
     execute {
         val resDir = get("res")
         val rootDir = resDir.parentFile ?: get(".")
-
-        if (!resDir.exists()) {
-            throw PatchException("res/ folder nahi mila.")
-        }
+        if (!resDir.exists()) throw PatchException("res/ folder nahi mila.")
 
         val skipPrefixes = setOf(
             "values", "drawable", "mipmap", "raw", "font",
@@ -34,8 +27,6 @@ private val injectExtensionButtonResourcePatch = resourcePatch {
 
         val tabletCandidates = mutableListOf<String>()
         val phoneCandidates = mutableListOf<String>()
-        val extHitSnippets = mutableListOf<String>()
-        val extRegex = Regex("[A-Za-z0-9_.]*extension[A-Za-z0-9_.]*", RegexOption.IGNORE_CASE)
 
         resDir.walkTopDown()
             .onEnter { dir ->
@@ -57,53 +48,24 @@ private val injectExtensionButtonResourcePatch = resourcePatch {
                         text.contains("location_bar")
                     )
 
-                if (isTabletLayout) {
-                    tabletCandidates.add(relPath)
-                }
-
-                if (extHitSnippets.size < 10 && text.contains("extension", ignoreCase = true)) {
-                    val tokens = extRegex.findAll(text).map { it.value }.distinct().take(4).joinToString(",")
-                    extHitSnippets.add("$relPath[$tokens]")
-                }
+                if (isTabletLayout) tabletCandidates.add(relPath)
 
                 val isPhoneLayout = !isTabletLayout &&
                     (text.contains("ToolbarPhone") || text.contains("BraveToolbarLayout")) &&
                     (text.contains("toolbar_buttons") || text.contains("tab_switcher_button") || text.contains("location_bar"))
 
-                if (isPhoneLayout) {
-                    phoneCandidates.add(relPath)
-                }
+                if (isPhoneLayout) phoneCandidates.add(relPath)
             }
 
         val tabletPaths = tabletCandidates.distinct()
         val phonePaths = phoneCandidates.distinct()
-
-        // public.xml me extension se jude resource names check karo (diagnostic ke liye)
-        val publicExtIds = mutableListOf<String>()
-        val publicXml = get("res/values/public.xml")
-        if (publicXml.exists()) {
-            runCatching {
-                publicXml.useLines { lines ->
-                    lines.filter { it.contains("extension", ignoreCase = true) }
-                        .take(15)
-                        .forEach { line -> publicExtIds.add(line.trim()) }
-                }
-            }
-        }
-
         if (tabletPaths.isEmpty() || phonePaths.isEmpty()) {
-            throw PatchException(
-                "Layout match fail. tabletPaths=$tabletPaths, phonePaths=$phonePaths, " +
-                    "extLayouts=$extHitSnippets, publicExt=$publicExtIds"
-            )
+            throw PatchException("Layout match fail. tablet=$tabletPaths, phone=$phonePaths")
         }
 
-        // 1. Tablet layout me extension ViewStub / node dhundho
-        val stubAttributes = linkedMapOf<String, String>()
+        // 1. Tablet layout se extension ViewStub/include extract karo (sirf safe attributes)
+        val safeAttributes = linkedMapOf<String, String>()
         var stubTagName = "ViewStub"
-        var matchedTabletPath: String? = null
-        val tabletStubsDebug = mutableListOf<String>()
-        val tabletAllIdsDebug = mutableListOf<String>()
 
         for (tabletPath in tabletPaths) {
             document(tabletPath).use { tabletDoc ->
@@ -115,15 +77,6 @@ private val injectExtensionButtonResourcePatch = resourcePatch {
                     val idAttr = el.attrAny(ANDROID_NS, "android", "id")
                     val inflatedAttr = el.attrAny(ANDROID_NS, "android", "inflatedId")
                     val layoutAttr = el.attrAny(ANDROID_NS, "android", "layout")
-
-                    if (el.tagName.endsWith("ViewStub") || el.tagName == "include") {
-                        tabletStubsDebug.add(
-                            "$tabletPath:${el.tagName}(id=$idAttr, inflated=$inflatedAttr, layout=$layoutAttr)"
-                        )
-                    }
-                    if (idAttr.isNotEmpty() && tabletAllIdsDebug.size < 30) {
-                        tabletAllIdsDebug.add("${el.tagName}:$idAttr")
-                    }
 
                     val matchesExt = idAttr.contains("extension", ignoreCase = true) ||
                         inflatedAttr.contains("extension", ignoreCase = true) ||
@@ -137,35 +90,39 @@ private val injectExtensionButtonResourcePatch = resourcePatch {
                 }
 
                 if (matchedEl != null) {
-                    matchedTabletPath = tabletPath
                     stubTagName = matchedEl.tagName
                     val attrs = matchedEl.attributes
                     for (j in 0 until attrs.length) {
                         val attr = attrs.item(j)
-                        stubAttributes[attr.nodeName] = attr.nodeValue
+                        val name = attr.nodeName
+                        val isUnsafeParentParam = name.contains("layout_to") ||
+                            name.contains("layout_align") ||
+                            name.contains("layout_above") ||
+                            name.contains("layout_below") ||
+                            name.contains("layout_center") ||
+                            name.contains("layout_constraint") ||
+                            name.contains("layout_weight") ||
+                            name == "style"
+
+                        if (!isUnsafeParentParam) {
+                            safeAttributes[name] = attr.nodeValue
+                        }
                     }
                 }
             }
-            if (stubAttributes.isNotEmpty()) break
+            if (safeAttributes.isNotEmpty()) break
         }
 
-        if (stubAttributes.isEmpty()) {
-            throw PatchException(
-                "Tablet layout mila ($tabletPaths) par extension node name-match nahi hua. " +
-                    "tabletStubs=$tabletStubsDebug, " +
-                    "tabletIds=$tabletAllIdsDebug, " +
-                    "extLayouts=$extHitSnippets, " +
-                    "publicExt=$publicExtIds"
-            )
+        if (safeAttributes.isEmpty()) {
+            throw PatchException("Tablet layout ($tabletPaths) me extension node nahi mila.")
         }
 
-        val targetId = stubAttributes["android:id"].orEmpty()
-        val targetInflatedId = stubAttributes["android:inflatedId"].orEmpty()
+        val targetId = safeAttributes["android:id"].orEmpty()
+        val targetInflatedId = safeAttributes["android:inflatedId"].orEmpty()
+        val needsAppNs = safeAttributes.keys.any { it.startsWith("app:") }
 
-        // 2. Phone toolbar layouts me extracted node inject karo
+        // 2. Phone toolbar me END me append karo taaki existing child indices (getChildAt) shift na hon
         var injectedCount = 0
-        val needsAppNs = stubAttributes.keys.any { it.startsWith("app:") }
-
         for (phonePath in phonePaths) {
             document(phonePath).use { phoneDoc ->
                 val existing = phoneDoc.getElementsByTagName("*")
@@ -182,29 +139,27 @@ private val injectExtensionButtonResourcePatch = resourcePatch {
                 }
 
                 var targetParent: Element? = null
-                var insertBeforeNode: Element? = null
+                var fallbackParent: Element? = null
 
                 for (i in 0 until existing.length) {
                     val el = existing.item(i) as? Element ?: continue
                     val idAttr = el.attrAny(ANDROID_NS, "android", "id")
-
                     if (idAttr.endsWith("toolbar_buttons")) {
                         targetParent = el
                         break
                     }
-                    if (idAttr.endsWith("tab_switcher_button") && insertBeforeNode == null) {
-                        insertBeforeNode = el
+                    if (idAttr.endsWith("tab_switcher_button") && fallbackParent == null) {
+                        fallbackParent = el.parentNode as? Element
                     }
                 }
 
-                val parent = targetParent ?: insertBeforeNode?.parentNode as? Element ?: return@use
-
+                val parent = targetParent ?: fallbackParent ?: return@use
                 if (needsAppNs && !phoneDoc.documentElement.hasAttribute("xmlns:app")) {
                     phoneDoc.documentElement.setAttribute("xmlns:app", APP_NS)
                 }
 
                 val newStub = phoneDoc.createElement(stubTagName)
-                for ((name, value) in stubAttributes) {
+                for ((name, value) in safeAttributes) {
                     newStub.setAttribute(name, value)
                 }
 
@@ -212,22 +167,13 @@ private val injectExtensionButtonResourcePatch = resourcePatch {
                 newStub.setAttribute("android:layout_height", "match_parent")
                 newStub.setAttribute("android:layout_gravity", "center_vertical")
 
-                if (targetParent != null && targetParent.firstChild != null) {
-                    targetParent.insertBefore(newStub, targetParent.firstChild)
-                } else if (insertBeforeNode != null) {
-                    parent.insertBefore(newStub, insertBeforeNode)
-                } else {
-                    parent.appendChild(newStub)
-                }
-
+                parent.appendChild(newStub)
                 injectedCount++
             }
         }
 
         if (injectedCount == 0) {
-            throw PatchException(
-                "Source=$matchedTabletPath se node mila ($targetId), par phone layouts $phonePaths me inject nahi ho paya."
-            )
+            throw PatchException("Phone layouts $phonePaths me target container nahi mila.")
         }
     }
 }
@@ -235,7 +181,7 @@ private val injectExtensionButtonResourcePatch = resourcePatch {
 @Suppress("unused")
 val enablePhoneExtensionButtonPatch = bytecodePatch(
     name = "Show extension button on phone toolbar",
-    description = "Injects extension toolbar container into phone toolbar layout without switching Brave to tablet layout.",
+    description = "Safely injects extension toolbar stub into phone toolbar without switching Brave to tablet layout.",
 ) {
     compatibleWith("com.brave.browser")
     compatibleWith("com.brave.browser_beta")
@@ -244,22 +190,6 @@ val enablePhoneExtensionButtonPatch = bytecodePatch(
     dependsOn(injectExtensionButtonResourcePatch)
 
     execute {
-        val match = runCatching { ExtensionToolbarInitFingerprint.matchOrNull() }.getOrNull()
-            ?: runCatching { ExtensionToolbarStubInitFingerprint.matchOrNull() }.getOrNull()
-            ?: return@execute
-
-        val method = match.method
-        val resLoadIndex = match.instructionMatches.first().index
-
-        val scanStart = maxOf(0, resLoadIndex - 6)
-        for (idx in (resLoadIndex - 1) downTo scanStart) {
-            val insn = method.getInstruction(idx)
-            if (insn.opcode == Opcode.IF_EQZ && insn is OffsetInstruction) {
-                if (insn.codeOffset > 0) {
-                    method.replaceInstruction(idx, "nop")
-                    break
-                }
-            }
-        }
+        // Blind if-eqz nop hataya gaya hai taaki launch par NPE/flag-guard crash na aaye.
     }
 }
