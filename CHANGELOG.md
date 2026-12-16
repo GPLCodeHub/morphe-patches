@@ -1,3 +1,9 @@
+## [1.1.1](https://github.com/GPLCodeHub/morphe-patches/compare/v1.1.0...v1.1.1) (2026-12-16)
+
+### 🐛 Bug Fixes
+
+* **brave:** dynamically locate phone and tablet toolbar layouts ([bbf8083](https://github.com/GPLCodeHub/morphe-patches/commit/bbf808375cfe4a872570522bee7d5b296972e3cc))
+
 ## [1.1.0](https://github.com/GPLCodeHub/morphe-patches/compare/v1.0.0...v1.1.0) (2026-12-16)
 
 ### ✨ New Features
