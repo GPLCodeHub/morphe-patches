@@ -15,15 +15,17 @@ import java.lang.ref.WeakReference;
 /**
  * Process-wide lifecycle coordinator for the Quetta-style Brave video player.
  *
- * <p>Hooked from the browser launcher activity's {@code onResume()} (or {@code onStart()})
- * via a single-register static call. All timers pause immediately when the activity
- * leaves the foreground to keep background CPU and battery overhead at zero.
+ * <p>All hook entry points catch {@link Throwable} so extension errors can never
+ * crash Brave's main screen. JS injection is deferred until after activity startup
+ * settles and the window actually has focus, avoiding premature JNI calls during
+ * {@code ChromeTabbedActivity.onResume()}.
  */
 public final class BraveVideoPlayerInstaller {
 
     private static final String TAG = "BraveVideoPlayer";
-    private static final long ACTIVE_POLL_MS = 450L;
-    private static final long IDLE_POLL_MS = 1400L;
+    private static final long INITIAL_POLL_DELAY_MS = 2500L;
+    private static final long ACTIVE_POLL_MS = 500L;
+    private static final long IDLE_POLL_MS = 1800L;
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile boolean sCallbacksRegistered;
@@ -32,6 +34,7 @@ public final class BraveVideoPlayerInstaller {
     private static volatile boolean sNativeFullscreen;
     private static volatile boolean sPolling;
     private static volatile boolean sHasRecentVideo;
+    private static volatile boolean sLoggedFirstProbe;
 
     private static volatile WeakReference<Activity> sCurrentActivity = new WeakReference<>(null);
     private static volatile BraveVideoOverlayView sOverlay;
@@ -45,17 +48,24 @@ public final class BraveVideoPlayerInstaller {
         @Override
         public void run() {
             if (!sPolling) return;
-            Activity activity = sCurrentActivity.get();
-            if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+            try {
+                Activity activity = sCurrentActivity.get();
+                if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+                    sPolling = false;
+                    return;
+                }
+                checkSleepTimer();
+                if (activity.hasWindowFocus()) {
+                    pollJsState();
+                }
+                long nextDelay = (sOverlay != null || sHasRecentVideo || sNativeFullscreen)
+                        ? ACTIVE_POLL_MS
+                        : IDLE_POLL_MS;
+                MAIN.postDelayed(this, nextDelay);
+            } catch (Throwable t) {
+                Log.e(TAG, "Poll tick failed", t);
                 sPolling = false;
-                return;
             }
-            checkSleepTimer();
-            pollJsState();
-            long nextDelay = (sOverlay != null || sHasRecentVideo || sNativeFullscreen)
-                    ? ACTIVE_POLL_MS
-                    : IDLE_POLL_MS;
-            MAIN.postDelayed(this, nextDelay);
         }
     };
 
@@ -85,35 +95,50 @@ public final class BraveVideoPlayerInstaller {
     /** Called by patch-injected hook right after {@code super.onResume()}/{@code super.onStart()}. */
     public static void onActivityResumed(Activity activity) {
         if (activity == null) return;
-        if (!sBridgeBootstrapped) {
-            sBridgeBootstrapped = true;
-            bootstrapResolvedNames();
+        try {
+            if (!sBridgeBootstrapped) {
+                sBridgeBootstrapped = true;
+                bootstrapResolvedNames();
+                Log.i(TAG, "Bridge bootstrapped");
+            }
+            registerCallbacksOnce(activity.getApplication());
+            sCurrentActivity = new WeakReference<>(activity);
+            startPolling(INITIAL_POLL_DELAY_MS);
+        } catch (Throwable t) {
+            Log.e(TAG, "onActivityResumed failed", t);
         }
-        registerCallbacksOnce(activity.getApplication());
-        sCurrentActivity = new WeakReference<>(activity);
-        startPolling();
-        // Ensure JS engine is injected quickly on activity resume.
-        BraveWebContentsBridge.evaluateJavaScript(BraveVideoPlayerScript.BOOTSTRAP_JS, null);
     }
 
     /** Optional hook invoked when Chromium enters HTML5 fullscreen for a tab. */
     public static void onEnterFullscreen() {
-        sNativeFullscreen = true;
-        MAIN.post(() -> {
-            if (sHasRecentVideo) {
-                Activity activity = sCurrentActivity.get();
-                if (activity != null) {
-                    attachOverlayIfNeeded(activity);
+        try {
+            sNativeFullscreen = true;
+            MAIN.post(() -> {
+                try {
+                    if (sHasRecentVideo) {
+                        Activity activity = sCurrentActivity.get();
+                        if (activity != null && !activity.isFinishing() && !activity.isDestroyed()) {
+                            attachOverlayIfNeeded(activity);
+                        }
+                    }
+                    pollJsState();
+                } catch (Throwable t) {
+                    Log.e(TAG, "onEnterFullscreen runnable failed", t);
                 }
-            }
-            pollJsState();
-        });
+            });
+        } catch (Throwable t) {
+            Log.e(TAG, "onEnterFullscreen failed", t);
+        }
     }
 
     /** Optional hook invoked when Chromium exits HTML5 fullscreen for a tab. */
     public static void onExitFullscreen() {
-        sNativeFullscreen = false;
-        MAIN.post(BraveVideoPlayerInstaller::detachOverlay);
+        try {
+            sNativeFullscreen = false;
+            MAIN.post(BraveVideoPlayerInstaller::detachOverlay);
+        } catch (Throwable t) {
+            Log.e(TAG, "onExitFullscreen failed", t);
+        }
     }
 
     /** Static configuration hook invoked once by patch bootstrap code (direct mode). */
@@ -123,12 +148,16 @@ public final class BraveVideoPlayerInstaller {
             String callbackClassName,
             String isDestroyedMethodName
     ) {
-        BraveWebContentsBridge.configure(
-                webContentsClassName,
-                evalMethodName,
-                callbackClassName,
-                isDestroyedMethodName
-        );
+        try {
+            BraveWebContentsBridge.configure(
+                    webContentsClassName,
+                    evalMethodName,
+                    callbackClassName,
+                    isDestroyedMethodName
+            );
+        } catch (Throwable t) {
+            Log.e(TAG, "configureBridge failed", t);
+        }
     }
 
     /** Static configuration hook invoked once by patch bootstrap code (R8-shrunk JNI mode). */
@@ -141,15 +170,19 @@ public final class BraveVideoPlayerInstaller {
             int jniId,
             String nativePtrFieldName
     ) {
-        BraveWebContentsBridge.configureJni(
-                webContentsClassName,
-                callbackClassName,
-                isDestroyedMethodName,
-                jniClassName,
-                jniMethodName,
-                jniId,
-                nativePtrFieldName
-        );
+        try {
+            BraveWebContentsBridge.configureJni(
+                    webContentsClassName,
+                    callbackClassName,
+                    isDestroyedMethodName,
+                    jniClassName,
+                    jniMethodName,
+                    jniId,
+                    nativePtrFieldName
+            );
+        } catch (Throwable t) {
+            Log.e(TAG, "configureJniBridge failed", t);
+        }
     }
 
     private static synchronized void registerCallbacksOnce(Application app) {
@@ -161,8 +194,12 @@ public final class BraveVideoPlayerInstaller {
 
             @Override
             public void onActivityResumed(Activity a) {
-                sCurrentActivity = new WeakReference<>(a);
-                startPolling();
+                try {
+                    sCurrentActivity = new WeakReference<>(a);
+                    startPolling(INITIAL_POLL_DELAY_MS);
+                } catch (Throwable t) {
+                    Log.e(TAG, "Lifecycle onResume failed", t);
+                }
             }
 
             @Override
@@ -190,43 +227,59 @@ public final class BraveVideoPlayerInstaller {
         });
     }
 
-    private static void startPolling() {
+    private static void startPolling(long initialDelayMs) {
         if (sPolling) return;
         sPolling = true;
         MAIN.removeCallbacks(POLL_RUNNABLE);
-        MAIN.postDelayed(POLL_RUNNABLE, 250L);
+        MAIN.postDelayed(POLL_RUNNABLE, initialDelayMs);
     }
 
     private static void pollJsState() {
-        BraveWebContentsBridge.probeVisibleWebContents(
-                BraveVideoPlayerScript.BOOTSTRAP_JS,
-                raw -> {
-                    final VideoPlayerMath.VideoState state = VideoPlayerMath.parseVideoStateJson(raw);
-                    MAIN.post(() -> handleStateUpdate(state));
-                }
-        );
+        try {
+            if (!sLoggedFirstProbe) {
+                sLoggedFirstProbe = true;
+                Log.i(TAG, "Dispatching first JS probe");
+            }
+            BraveWebContentsBridge.probeVisibleWebContents(
+                    BraveVideoPlayerScript.BOOTSTRAP_JS,
+                    raw -> {
+                        try {
+                            final VideoPlayerMath.VideoState state = VideoPlayerMath.parseVideoStateJson(raw);
+                            MAIN.post(() -> handleStateUpdate(state));
+                        } catch (Throwable t) {
+                            Log.e(TAG, "State parse failed", t);
+                        }
+                    }
+            );
+        } catch (Throwable t) {
+            Log.e(TAG, "pollJsState failed", t);
+        }
     }
 
     private static void handleStateUpdate(VideoPlayerMath.VideoState state) {
-        if (state == null) return;
-        sHasRecentVideo = state.hasVideo;
+        try {
+            if (state == null) return;
+            sHasRecentVideo = state.hasVideo;
 
-        if (state.endedBySleep) {
-            sSleepOption = 0;
-            sSleepDeadlineMs = 0L;
-            BraveWebContentsBridge.evaluateJavaScript(BraveVideoPlayerScript.cmdClearSleepFired(), null);
-        }
-
-        boolean shouldShowOverlay = state.fullscreen || (sNativeFullscreen && state.hasVideo);
-        Activity activity = sCurrentActivity.get();
-        if (shouldShowOverlay && activity != null && !activity.isFinishing() && !activity.isDestroyed()) {
-            attachOverlayIfNeeded(activity);
-            if (sOverlay != null) {
-                sOverlay.updateState(state);
-                sOverlay.updateSleepState(sSleepOption, remainingSleepMs());
+            if (state.endedBySleep) {
+                sSleepOption = 0;
+                sSleepDeadlineMs = 0L;
+                BraveWebContentsBridge.evaluateJavaScript(BraveVideoPlayerScript.cmdClearSleepFired(), null);
             }
-        } else if (!state.fullscreen && !sNativeFullscreen && sOverlay != null) {
-            detachOverlay();
+
+            boolean shouldShowOverlay = state.fullscreen || (sNativeFullscreen && state.hasVideo);
+            Activity activity = sCurrentActivity.get();
+            if (shouldShowOverlay && activity != null && !activity.isFinishing() && !activity.isDestroyed()) {
+                attachOverlayIfNeeded(activity);
+                if (sOverlay != null) {
+                    sOverlay.updateState(state);
+                    sOverlay.updateSleepState(sSleepOption, remainingSleepMs());
+                }
+            } else if (!state.fullscreen && !sNativeFullscreen && sOverlay != null) {
+                detachOverlay();
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "handleStateUpdate failed", t);
         }
     }
 
@@ -270,19 +323,23 @@ public final class BraveVideoPlayerInstaller {
     }
 
     private static void setSleepOption(int minutes) {
-        sSleepOption = minutes;
-        if (minutes == -1) {
-            sSleepDeadlineMs = 0L;
-            BraveWebContentsBridge.evaluateJavaScript(BraveVideoPlayerScript.cmdSetSleepEnd(true), null);
-        } else if (minutes > 0) {
-            sSleepDeadlineMs = System.currentTimeMillis() + minutes * 60_000L;
-            BraveWebContentsBridge.evaluateJavaScript(BraveVideoPlayerScript.cmdSetSleepEnd(false), null);
-        } else {
-            sSleepDeadlineMs = 0L;
-            BraveWebContentsBridge.evaluateJavaScript(BraveVideoPlayerScript.cmdSetSleepEnd(false), null);
-        }
-        if (sOverlay != null) {
-            sOverlay.updateSleepState(sSleepOption, remainingSleepMs());
+        try {
+            sSleepOption = minutes;
+            if (minutes == -1) {
+                sSleepDeadlineMs = 0L;
+                BraveWebContentsBridge.evaluateJavaScript(BraveVideoPlayerScript.cmdSetSleepEnd(true), null);
+            } else if (minutes > 0) {
+                sSleepDeadlineMs = System.currentTimeMillis() + minutes * 60_000L;
+                BraveWebContentsBridge.evaluateJavaScript(BraveVideoPlayerScript.cmdSetSleepEnd(false), null);
+            } else {
+                sSleepDeadlineMs = 0L;
+                BraveWebContentsBridge.evaluateJavaScript(BraveVideoPlayerScript.cmdSetSleepEnd(false), null);
+            }
+            if (sOverlay != null) {
+                sOverlay.updateSleepState(sSleepOption, remainingSleepMs());
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "setSleepOption failed", t);
         }
     }
 
@@ -307,7 +364,11 @@ public final class BraveVideoPlayerInstaller {
     }
 
     private static void dispatch(String js) {
-        BraveWebContentsBridge.evaluateJavaScript(js, null);
+        try {
+            BraveWebContentsBridge.evaluateJavaScript(js, null);
+        } catch (Throwable t) {
+            Log.e(TAG, "JS dispatch failed", t);
+        }
     }
 
     private static final BraveVideoOverlayView.Listener OVERLAY_LISTENER =

@@ -42,8 +42,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MPP_PATH: ${{ steps.mpp.outputs.path }}
         run: |
-          TAG="v1.10.0-quetta.2"
-          NOTES="Pre-release test build (fix: keep >= 7 Dalvik registers in bootstrapResolvedNames for D8) of the Quetta-style video player patch for Brave Stable, Beta, and Nightly (APK & APKM, version-unpinned). Built from branch feat/quetta-video-player."
+          TAG="v1.10.0-quetta.3"
+          NOTES="Pre-release test build (safe startup: Throwable guards on every hook, 2.5s deferred JS probe gated by window focus, BraveVideoPlayer diagnostics) of the Quetta-style video player patch for Brave Stable, Beta, and Nightly. Built from branch feat/quetta-video-player."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$MPP_PATH" --clobber
           else

@@ -142,48 +142,60 @@ public final class BraveWebContentsBridge {
      */
     public static void onNativeEvalResult(String jsonResult, Object callbackObj) {
         if (callbackObj == null) return;
-        PendingCallback pending;
-        synchronized (CALLBACK_LOCK) {
-            pending = sPendingCallbacks.remove(callbackObj);
-        }
-        if (pending != null && pending.callback != null) {
-            try {
-                pending.callback.onResult(jsonResult == null ? "null" : jsonResult);
-            } catch (Throwable t) {
-                Log.w(TAG, "Callback dispatch failed", t);
+        try {
+            PendingCallback pending;
+            synchronized (CALLBACK_LOCK) {
+                pending = sPendingCallbacks.remove(callbackObj);
             }
+            if (pending != null && pending.callback != null) {
+                pending.callback.onResult(jsonResult == null ? "null" : jsonResult);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "onNativeEvalResult failed", t);
         }
     }
 
     /** Marks {@code webContents} as the currently active/visible tab. */
     public static void setActiveWebContents(Object webContents) {
         if (webContents == null) return;
-        sActiveWebContents = new WeakReference<>(webContents);
-        trackRecent(webContents);
+        try {
+            sActiveWebContents = new WeakReference<>(webContents);
+            trackRecent(webContents);
+        } catch (Throwable t) {
+            Log.w(TAG, "setActiveWebContents failed", t);
+        }
     }
 
     /** Records a newly constructed WebContents as fallback before onShow fires. */
     public static void noteWebContentsCreated(Object webContents) {
         if (webContents == null) return;
-        trackRecent(webContents);
-        if (sActiveWebContents.get() == null) {
-            sActiveWebContents = new WeakReference<>(webContents);
+        try {
+            trackRecent(webContents);
+            if (sActiveWebContents.get() == null) {
+                sActiveWebContents = new WeakReference<>(webContents);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "noteWebContentsCreated failed", t);
         }
     }
 
     /** Drops references when a WebContents is destroyed. */
     public static void clearWebContents(Object webContents) {
         if (webContents == null) return;
-        if (sActiveWebContents.get() == webContents) {
-            sActiveWebContents = new WeakReference<>(null);
-        }
-        Iterator<WeakReference<Object>> it = sRecentWebContents.iterator();
-        while (it.hasNext()) {
-            WeakReference<Object> ref = it.next();
-            Object obj = ref.get();
-            if (obj == null || obj == webContents) {
-                sRecentWebContents.remove(ref);
+        try {
+            if (sActiveWebContents.get() == webContents) {
+                sActiveWebContents = new WeakReference<>(null);
             }
+            Iterator<WeakReference<Object>> it = sRecentWebContents.iterator();
+            while (it.hasNext()) {
+                WeakReference<Object> ref = it.next();
+                Object obj = ref.get();
+                if (obj == null || obj == webContents) {
+                    sRecentWebContents.remove(ref);
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "clearWebContents failed", t);
         }
     }
 
