@@ -1,0 +1,55 @@
+name: Build Quetta Video Player Pre-release MPP
+
+on:
+  push:
+    branches:
+      - feat/quetta-video-player
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  prerelease:
+    name: Test and publish pre-release .mpp
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Run unit tests and build Android patches
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./gradlew :patches:test :patches:buildAndroid --no-daemon
+
+      - name: Locate built .mpp
+        id: mpp
+        run: |
+          MPP=$(find patches/build/libs -maxdepth 1 -name 'patches-*.mpp' ! -name '*sources*' ! -name '*javadoc*' | head -n 1)
+          test -n "$MPP"
+          echo "path=$MPP" >> "$GITHUB_OUTPUT"
+          echo "file=$(basename "$MPP")" >> "$GITHUB_OUTPUT"
+          ls -lh "$MPP"
+
+      - name: Publish GitHub pre-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MPP_PATH: ${{ steps.mpp.outputs.path }}
+        run: |
+          TAG="v1.10.0-quetta.1"
+          NOTES="Pre-release test build of the Quetta-style video player patch for Brave Stable, Beta, and Nightly (APK & APKM, version-unpinned). Verified statically against Brave Nightly v1.104.31 (Chromium 160). Built from branch feat/quetta-video-player."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$MPP_PATH" --clobber
+          else
+            gh release create "$TAG" "$MPP_PATH" \
+              --target feat/quetta-video-player \
+              --title "Quetta Video Player Test ($TAG)" \
+              --notes "$NOTES" \
+              --prerelease
+          fi
