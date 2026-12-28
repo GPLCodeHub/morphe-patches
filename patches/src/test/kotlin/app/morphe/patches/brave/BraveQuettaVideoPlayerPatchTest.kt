@@ -1,21 +1,56 @@
 package app.morphe.patches.brave
 
-import org.w3c.dom.Document
 import java.io.ByteArrayInputStream
-import javax.xml.parsers.DocumentBuilderFactory
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BraveQuettaVideoPlayerPatchTest {
 
-    private fun parseXml(xml: String): Document {
-        val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
-        return factory.newDocumentBuilder().parse(ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)))
+    private fun buildV5Pak(entries: List<Pair<Int, ByteArray>>): ByteArray {
+        val dataStart = 12 + (entries.size + 1) * 6
+        val totalData = entries.sumOf { it.second.size }
+        val buf = ByteBuffer.allocate(dataStart + totalData).order(ByteOrder.LITTLE_ENDIAN)
+        buf.putInt(5)
+        buf.put(1) // encoding UTF-8
+        buf.put(0)
+        buf.put(0)
+        buf.put(0)
+        buf.putShort(entries.size.toShort())
+        buf.putShort(0) // alias count
+
+        var offset = dataStart
+        for ((id, bytes) in entries) {
+            buf.putShort(id.toShort())
+            buf.putInt(offset)
+            offset += bytes.size
+        }
+        buf.putShort(0)
+        buf.putInt(offset)
+        for ((_, bytes) in entries) {
+            buf.put(bytes)
+        }
+        return buf.array()
+    }
+
+    private fun gzip(bytes: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { it.write(bytes) }
+        return out.toByteArray()
+    }
+
+    private fun readPakEntry(pak: ByteArray, index: Int): ByteArray {
+        val buf = ByteBuffer.wrap(pak).order(ByteOrder.LITTLE_ENDIAN)
+        val start = buf.getInt(14 + index * 6)
+        val end = buf.getInt(14 + (index + 1) * 6)
+        return pak.copyOfRange(start, end)
     }
 
     @Test
@@ -31,284 +66,69 @@ class BraveQuettaVideoPlayerPatchTest {
     }
 
     @Test
-    fun `resolveBraveLauncherActivities handles activity alias and relative names`() {
-        val doc = parseXml(
-            """
-            <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.brave.browser_nightly">
-              <application>
-                <activity android:name=".MainActivity">
-                  <intent-filter>
-                    <action android:name="android.intent.action.VIEW" />
-                  </intent-filter>
-                </activity>
-                <activity-alias
-                  android:name="com.google.android.apps.chrome.Main"
-                  android:targetActivity="org.chromium.chrome.browser.ChromeTabbedActivity">
-                  <intent-filter>
-                    <action android:name="android.intent.action.MAIN" />
-                    <category android:name="android.intent.category.LAUNCHER" />
-                  </intent-filter>
-                </activity-alias>
-                <activity android:name=".BraveLaunchActivity">
-                  <intent-filter>
-                    <action android:name="android.intent.action.MAIN" />
-                    <category android:name="android.intent.category.LAUNCHER" />
-                  </intent-filter>
-                </activity>
-              </application>
-            </manifest>
-            """.trimIndent(),
-        )
-        assertEquals(
-            setOf(
-                "Lcom/brave/browser_nightly/BraveLaunchActivity;",
-                "Lorg/chromium/chrome/browser/ChromeTabbedActivity;",
-            ),
-            resolveBraveLauncherActivities(doc),
-        )
-    }
-
-    @Test
-    fun `resolveVideoActivityHook prefers onResume walking superclass chain`() {
-        val hook = resolveVideoActivityHook(
+    fun `installVideoPlayerIntoPak appends payload to gzip content_cosmetic script`() {
+        val original = "var content_cosmetic=1;cf_worker.hiddenClassIdSelectors=[];cf_worker.injectStylesheet=function(){};"
+        val pak = buildV5Pak(
             listOf(
-                VideoActivityInfo(
-                    type = "Lcom/brave/browser/BraveTabbedActivity;",
-                    superclass = CHROME_TABBED_ACTIVITY_CLASS,
-                    lifecycleMethods = emptyList(),
-                    isLauncher = true,
-                ),
-                VideoActivityInfo(
-                    type = CHROME_TABBED_ACTIVITY_CLASS,
-                    superclass = "Lorg/chromium/chrome/browser/app/ChromeActivity;",
-                    lifecycleMethods = listOf(
-                        VideoMethodInfo(
-                            owner = CHROME_TABBED_ACTIVITY_CLASS,
-                            name = "onStart",
-                            params = emptyList(),
-                            returnType = "V",
-                            isStatic = false,
-                            isAbstract = false,
-                            isConstructor = false,
-                            superInvokeIndex = 2,
-                        ),
-                    ),
-                    isLauncher = false,
-                ),
-                VideoActivityInfo(
-                    type = "Lorg/chromium/chrome/browser/app/ChromeActivity;",
-                    superclass = "Landroidx/appcompat/app/AppCompatActivity;",
-                    lifecycleMethods = listOf(
-                        VideoMethodInfo(
-                            owner = "Lorg/chromium/chrome/browser/app/ChromeActivity;",
-                            name = "onResume",
-                            params = emptyList(),
-                            returnType = "V",
-                            isStatic = false,
-                            isAbstract = false,
-                            isConstructor = false,
-                            superInvokeIndex = 1,
-                        ),
-                    ),
-                    isLauncher = false,
-                ),
+                100 to "unrelated".toByteArray(),
+                200 to gzip(original.toByteArray(Charsets.UTF_8)),
             ),
         )
-        assertEquals("Lorg/chromium/chrome/browser/app/ChromeActivity;", hook.ownerType)
-        assertEquals("onResume", hook.methodName)
-        assertEquals(1, hook.superInvokeIndex)
+        val script = "/* $VIDEO_PLAYER_MARKER */ console.log('ok');"
+        val updated = installVideoPlayerIntoPak(pak, script)
+        val entry = readPakEntry(updated, 1)
+        val inflated = GZIPInputStream(ByteArrayInputStream(entry)).use { it.readBytes().toString(Charsets.UTF_8) }
+        assertTrue(inflated.contains(original))
+        assertTrue(inflated.contains(VIDEO_PLAYER_MARKER))
+        assertEquals("unrelated", readPakEntry(updated, 0).toString(Charsets.UTF_8))
     }
 
     @Test
-    fun `resolveVideoActivityHook falls back to onStart when onResume missing`() {
-        val hook = resolveVideoActivityHook(
-            listOf(
-                VideoActivityInfo(
-                    type = CHROME_TABBED_ACTIVITY_CLASS,
-                    superclass = null,
-                    lifecycleMethods = listOf(
-                        VideoMethodInfo(
-                            owner = CHROME_TABBED_ACTIVITY_CLASS,
-                            name = "onStart",
-                            params = emptyList(),
-                            returnType = "V",
-                            isStatic = false,
-                            isAbstract = false,
-                            isConstructor = false,
-                            superInvokeIndex = 0,
-                        ),
-                    ),
-                    isLauncher = false,
-                ),
-            ),
-        )
-        assertEquals("onStart", hook.methodName)
-        assertEquals(0, hook.superInvokeIndex)
+    fun `installVideoPlayerIntoPak appends payload to plain UTF-8 content_cosmetic script`() {
+        val original = "var content_cosmetic=1;cf_worker.hiddenClassIdSelectors=[];cf_worker.injectStylesheet=function(){};"
+        val pak = buildV5Pak(listOf(300 to original.toByteArray(Charsets.UTF_8)))
+        val script = "/* $VIDEO_PLAYER_MARKER */"
+        val updated = installVideoPlayerIntoPak(pak, script)
+        val text = readPakEntry(updated, 0).toString(Charsets.UTF_8)
+        assertTrue(text.contains(original))
+        assertTrue(text.contains(VIDEO_PLAYER_MARKER))
     }
 
     @Test
-    fun `resolveVideoActivityHook fails closed when no launcher activity exists`() {
-        assertFailsWith<VideoPlayerResolutionException> {
-            resolveVideoActivityHook(emptyList())
+    fun `installVideoPlayerIntoPak rejects duplicate installation`() {
+        val already = "content_cosmetic cf_worker.hiddenClassIdSelectors cf_worker.injectStylesheet $VIDEO_PLAYER_MARKER"
+        val pak = buildV5Pak(listOf(400 to already.toByteArray(Charsets.UTF_8)))
+        assertFailsWith<IllegalStateException> {
+            installVideoPlayerIntoPak(pak, "/* $VIDEO_PLAYER_MARKER */")
         }
     }
 
     @Test
-    fun `resolveEvaluateJavaScriptMethod handles exact and R8-renamed signatures`() {
-        val exact = VideoMethodInfo(
-            owner = WEB_CONTENTS_IMPL_CLASS,
-            name = "evaluateJavaScript",
-            params = listOf("Ljava/lang/String;", JS_CALLBACK_CLASS),
-            returnType = "V",
-            isStatic = false,
-            isAbstract = false,
-            isConstructor = false,
-        )
-        val testOnly = exact.copy(name = "evaluateJavaScriptForTests")
-        assertEquals(exact, resolveEvaluateJavaScriptMethod(listOf(testOnly, exact)))
+    fun `appendZstdRawBlock updates content size and marks appended raw block as final`() {
+        val origBody = byteArrayOf(0x01, 0x02, 0x03, 0x04)
+        val frame = ByteBuffer.allocate(10 + origBody.size).order(ByteOrder.LITTLE_ENDIAN)
+        frame.putInt(0xFD2FB528.toInt())
+        frame.put(0x60.toByte())
+        frame.putShort(origBody.size.toShort())
+        val firstBlockHdr = (origBody.size shl 3) or 5 // compressed/rle+last bit matching reference check
+        frame.put((firstBlockHdr and 0xFF).toByte())
+        frame.put(((firstBlockHdr ushr 8) and 0xFF).toByte())
+        frame.put(((firstBlockHdr ushr 16) and 0xFF).toByte())
+        frame.put(origBody)
 
-        val renamed = exact.copy(name = "k9")
-        assertEquals(renamed, resolveEvaluateJavaScriptMethod(listOf(testOnly, renamed)))
-    }
-
-    @Test
-    fun `resolveEvaluateJavaScriptMethod fails closed on ambiguity`() {
-        val a = VideoMethodInfo(
-            owner = WEB_CONTENTS_IMPL_CLASS,
-            name = "a1",
-            params = listOf("Ljava/lang/String;", JS_CALLBACK_CLASS),
-            returnType = "V",
-            isStatic = false,
-            isAbstract = false,
-            isConstructor = false,
-        )
-        val b = a.copy(name = "b2")
-        assertFailsWith<VideoPlayerResolutionException> {
-            resolveEvaluateJavaScriptMethod(listOf(a, b))
-        }
-    }
-
-    @Test
-    fun `resolveWebContentsLifecycleHooks captures optional lifecycle hooks and ctors`() {
-        val eval = VideoMethodInfo(
-            owner = WEB_CONTENTS_IMPL_CLASS,
-            name = "e0",
-            params = listOf("Ljava/lang/String;", JS_CALLBACK_CLASS),
-            returnType = "V",
-            isStatic = false,
-            isAbstract = false,
-            isConstructor = false,
-        )
-        val onShow = VideoMethodInfo(
-            owner = WEB_CONTENTS_IMPL_CLASS,
-            name = "onShow",
-            params = emptyList(),
-            returnType = "V",
-            isStatic = false,
-            isAbstract = false,
-            isConstructor = false,
-        )
-        val destroyed = VideoMethodInfo(
-            owner = WEB_CONTENTS_IMPL_CLASS,
-            name = "isDestroyed",
-            params = emptyList(),
-            returnType = "Z",
-            isStatic = false,
-            isAbstract = false,
-            isConstructor = false,
-        )
-        val ctor = VideoMethodInfo(
-            owner = WEB_CONTENTS_IMPL_CLASS,
-            name = "<init>",
-            params = listOf("J"),
-            returnType = "V",
-            isStatic = false,
-            isAbstract = false,
-            isConstructor = true,
-            superInitIndex = 2,
-        )
-        val resolved = resolveWebContentsLifecycleHooks(listOf(eval, onShow, destroyed, ctor))
-        assertTrue(resolved.evalBridge is ResolvedEvalBridge.Direct)
-        assertEquals("e0", (resolved.evalBridge as ResolvedEvalBridge.Direct).method.name)
-        assertNotNull(resolved.onShowMethod)
-        assertNotNull(resolved.isDestroyedMethod)
-        assertNull(resolved.destroyMethod)
-        assertEquals(listOf(ctor), resolved.constructors)
-    }
-
-    @Test
-    fun `resolveWebContentsLifecycleHooks supports Brave Nightly R8-shrunk VJOO and factory shape`() {
-        val jniSpec = VideoJniEvalSpec(
-            jniClassDescriptor = "LJ/N;",
-            jniMethodName = "VJOO",
-            jniId = 86,
-            nativePtrFieldName = "u",
-        )
-        val shrunkEval = VideoMethodInfo(
-            owner = WEB_CONTENTS_IMPL_CLASS,
-            name = "Z2",
-            params = listOf("Ljava/lang/String;"),
-            returnType = "V",
-            isStatic = false,
-            isAbstract = false,
-            isConstructor = false,
-            jniEvalSpec = jniSpec,
-        )
-        val onEvalResult = VideoMethodInfo(
-            owner = WEB_CONTENTS_IMPL_CLASS,
-            name = "onEvaluateJavaScriptResult",
-            params = listOf("Ljava/lang/String;", JS_CALLBACK_CLASS),
-            returnType = "V",
-            isStatic = true,
-            isAbstract = false,
-            isConstructor = false,
-        )
-        val factory = VideoMethodInfo(
-            owner = WEB_CONTENTS_IMPL_CLASS,
-            name = "createAndGetPeerId",
-            params = listOf("J", "Lorg/chromium/content_public/browser/NavigationController;"),
-            returnType = "J",
-            isStatic = true,
-            isAbstract = false,
-            isConstructor = false,
-            factoryHookSpec = VideoFactoryHookSpec(insertIndex = 20, instanceRegister = 0),
-        )
-        val resolved = resolveWebContentsLifecycleHooks(listOf(shrunkEval, onEvalResult, factory))
-        assertTrue(resolved.evalBridge is ResolvedEvalBridge.ShrunkJni)
-        val jniBridge = resolved.evalBridge as ResolvedEvalBridge.ShrunkJni
-        assertEquals("Z2", jniBridge.method.name)
-        assertEquals(86, jniBridge.spec.jniId)
-        assertEquals("u", jniBridge.spec.nativePtrFieldName)
-        assertNotNull(resolved.onEvalResultMethod)
-        assertNotNull(resolved.factoryMethod)
-        assertEquals(20, resolved.factoryMethod!!.factoryHookSpec!!.insertIndex)
-    }
-
-    @Test
-    fun `smali emitters use range invokes and escape strings`() {
-        assertTrue(onActivityResumedSmali().contains("invoke-static/range {p0 .. p0}"))
-        assertTrue(onNativeEvalResultSmali().contains("invoke-static/range {p0 .. p1}"))
-        assertTrue(webContentsHookSmali("setActiveWebContents").contains("invoke-static/range {p0 .. p0}"))
-        assertTrue(webContentsRegisterHookSmali("noteWebContentsCreated", 0).contains("invoke-static/range {v0 .. v0}"))
-        assertEquals("invoke-static {}, $VIDEO_INSTALLER_CLASS->onEnterFullscreen()V", fullscreenSignalSmali("onEnterFullscreen"))
-        val bootstrap = bootstrapBridgeSmali(
-            webContentsClassName = "org.chromium.content.browser.webcontents.WebContentsImpl",
-            evalMethodName = "a\"b\\c",
-            callbackClassName = "org.chromium.content_public.browser.JavaScriptCallback",
-            isDestroyedMethodName = "isDestroyed",
-        )
-        assertTrue(bootstrap.contains("""const-string v1, "a\"b\\c""""))
-        assertTrue(bootstrap.contains("invoke-static {v0, v1, v2, v3}"))
-        val jniBootstrap = bootstrapJniBridgeSmali(
-            webContentsClassName = "org.chromium.content.browser.webcontents.WebContentsImpl",
-            callbackClassName = "org.chromium.content_public.browser.JavaScriptCallback",
-            isDestroyedMethodName = "isDestroyed",
-            jniClassName = "J.N",
-            jniMethodName = "VJOO",
-            jniId = 86,
-            nativePtrFieldName = "u",
-        )
-        assertTrue(jniBootstrap.contains("const/16 v5, 86"))
-        assertTrue(jniBootstrap.contains("invoke-static/range {v0 .. v6}"))
+        val player = "/* $VIDEO_PLAYER_MARKER */".toByteArray(Charsets.UTF_8)
+        val out = appendZstdRawBlock(frame.array(), player)
+        val outBuf = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(origBody.size + player.size, outBuf.getShort(5).toInt() and 0xFFFF)
+        // Previous block's last-block bit must be cleared.
+        assertEquals(0, out[7].toInt() and 1)
+        // Appended raw block header has last-block bit = 1 and type = 0 (raw).
+        val appendedOff = frame.array().size
+        val nextHdr = (out[appendedOff].toInt() and 0xFF) or
+            ((out[appendedOff + 1].toInt() and 0xFF) shl 8) or
+            ((out[appendedOff + 2].toInt() and 0xFF) shl 16)
+        assertEquals(1, nextHdr and 0x7)
+        assertEquals(player.size, nextHdr ushr 3)
+        assertEquals(frame.array().size + 3 + player.size, out.size)
     }
 }
