@@ -28,6 +28,7 @@ public final class BraveVideoPlayerInstaller {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile boolean sCallbacksRegistered;
     private static volatile boolean sBridgeBootstrapped;
+    private static volatile boolean sBootstrapUseJni;
     private static volatile boolean sNativeFullscreen;
     private static volatile boolean sPolling;
     private static volatile boolean sHasRecentVideo;
@@ -63,7 +64,8 @@ public final class BraveVideoPlayerInstaller {
     /**
      * Replaced at patch time with the exact resolved (possibly R8-shrunk)
      * {@code WebContentsImpl} direct or {@code J/N.VJOO} configuration.
-     * Kept with 7 locals so the method always has >= 7 Dalvik registers.
+     * The volatile branch prevents D8 from dead-code-eliminating the 7-arg call,
+     * keeping at least 7 Dalvik registers available for invoke-static/range {v0..v6}.
      */
     private static void bootstrapResolvedNames() {
         String wc = "org.chromium.content.browser.webcontents.WebContentsImpl";
@@ -73,7 +75,7 @@ public final class BraveVideoPlayerInstaller {
         String jniMethod = "";
         int jniId = -1;
         String nativePtrField = "";
-        if (jniId >= 0) {
+        if (sBootstrapUseJni) {
             configureJniBridge(wc, cb, destroyed, evalOrJniClass, jniMethod, jniId, nativePtrField);
         } else {
             configureBridge(wc, evalOrJniClass, cb, destroyed);
