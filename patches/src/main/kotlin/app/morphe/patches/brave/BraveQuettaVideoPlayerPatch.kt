@@ -46,7 +46,10 @@ internal const val WEB_CONTENTS_OBSERVER_PROXY_CLASS =
     "Lorg/chromium/content/browser/webcontents/WebContentsObserverProxy;"
 internal const val TAB_WEB_CONTENTS_DELEGATE_CLASS =
     "Lorg/chromium/chrome/browser/tab/TabWebContentsDelegateAndroidImpl;"
+internal const val COMPOSITOR_VIEW_HOLDER_CLASS =
+    "Lorg/chromium/chrome/browser/compositor/CompositorViewHolder;"
 private const val MOTION_EVENT_CLASS = "Landroid/view/MotionEvent;"
+private const val VIEW_CLASS = "Landroid/view/View;"
 private const val ACTIVITY_CLASS = "Landroid/app/Activity;"
 
 private const val KNOWN_OBSERVER_ZSTD_SHA256 =
@@ -365,6 +368,19 @@ val braveQuettaVideoPlayerPatch: BytecodePatch = bytecodePatch(
             "invoke-static/range {p0 .. p1}, $VIDEO_GESTURES_CLASS->fullscreen(Ljava/lang/Object;Z)V",
         ) ?: error("Missing didToggleFullscreenModeForTab(ZZ)V on $WEB_CONTENTS_OBSERVER_PROXY_CLASS")
 
+        val hasVideoFullscreenHook = mutableObserver.methods.firstOrNull {
+            it.name == "hasEffectivelyFullscreenVideoChange" &&
+                it.parameterTypes.map { p -> p.toString() } == listOf("Z") &&
+                it.returnType == "V" &&
+                it.implementation != null
+        }?.let { m ->
+            m.addInstructions(
+                0,
+                "invoke-static/range {p0 .. p1}, $VIDEO_GESTURES_CLASS->videoFullscreen(Ljava/lang/Object;Z)V",
+            )
+            true
+        } ?: false
+
         mutableObserver.methods.firstOrNull {
             it.name == "webContentsDestroyed" &&
                 it.parameterTypes.isEmpty() &&
@@ -393,10 +409,27 @@ val braveQuettaVideoPlayerPatch: BytecodePatch = bytecodePatch(
             }
         }
 
+        // 5. Optional fail-soft backup touch hook on CompositorViewHolder.dispatchTouchEvent
+        val compositorTouchHook = classesByType[COMPOSITOR_VIEW_HOLDER_CLASS]?.let { compositorDef ->
+            mutableClassDefBy(compositorDef).methods.firstOrNull {
+                it.name == "dispatchTouchEvent" &&
+                    it.parameterTypes.map { p -> p.toString() } == listOf(MOTION_EVENT_CLASS) &&
+                    it.returnType == "Z" &&
+                    it.implementation != null
+            }?.let { m ->
+                m.addInstructions(
+                    0,
+                    "invoke-static/range {p0 .. p1}, $VIDEO_GESTURES_CLASS->onViewTouch($VIEW_CLASS$MOTION_EVENT_CLASS)V",
+                )
+                true
+            }
+        } ?: false
+
         println(
             "[Quetta Video Player] Hooked touch=${touchTarget?.first?.type ?: "synthesized"}, " +
+                "compositorBackup=$compositorTouchHook, " +
                 "pause=${pauseTarget.first.type}, observer=$WEB_CONTENTS_OBSERVER_PROXY_CLASS, " +
-                "delegateBackups=$delegateHooks",
+                "videoFullscreen=$hasVideoFullscreenHook, delegateBackups=$delegateHooks",
         )
     }
 }

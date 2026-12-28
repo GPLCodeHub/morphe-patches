@@ -42,8 +42,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MPP_PATH: ${{ steps.mpp.outputs.path }}
         run: |
-          TAG="v1.10.0-quetta.4"
-          NOTES="Pre-release test build (stable pak-based video player architecture matching reference + fixed hardware brightness/volume swipe gestures with ProgressBar HUD for One UI / Android 17). Built from branch feat/quetta-video-player."
+          TAG="v1.10.0-quetta.5"
+          NOTES="Pre-release test build (fix: brightness & volume gesture detection using proven v3 touch/HUD logic on android.R.id.content, removing blocking Android 17 guards, plus CompositorViewHolder & hasEffectivelyFullscreenVideoChange backups). Built from branch feat/quetta-video-player."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$MPP_PATH" --clobber
           else
