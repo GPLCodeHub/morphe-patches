@@ -42,8 +42,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MPP_PATH: ${{ steps.mpp.outputs.path }}
         run: |
-          TAG="v1.10.0-quetta.7"
-          NOTES="Pre-release test build (brightness & volume gestures ONLY, using the proven v1.10.0-quetta.3 native FrameLayout overlay attached to android.R.id.content; removed speed, long-press, seek, lock, rotate, sleep, playlist, floating bar, JS bridge, and brave_resources.pak injection). Taps, horizontal swipes, and multi-touch forward to underlying player controls. Built from branch feat/quetta-video-player."
+          TAG="v1.10.0-quetta.8"
+          NOTES="Pre-release test build (stable assets/brave_resources.pak video player with ALL other features kept intact; volume & brightness gestures completely removed — zero bytecode hooks, zero VideoGestures extension, zero extra permissions). Built from branch feat/quetta-video-player."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$MPP_PATH" --clobber
           else
