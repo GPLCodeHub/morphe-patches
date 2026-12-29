@@ -153,7 +153,6 @@
         }
 
         const bar = element('div', root, 'bar');
-        const add = button(bar, 'add', 'Add to playlist', toggleQueue);
         button(bar, 'panel', 'Video controls', () => { expanded = true; show(); });
         const miniButton = button(bar, 'pip', 'Picture-in-picture', picture);
         button(bar, 'full', 'Fullscreen', enterFullscreen);
@@ -190,7 +189,7 @@
         seek.setAttribute('aria-label', 'Seek');
         const row = element('div', bottom, 'row');
         const clock = element('span', row);
-        button(row, 'pip', 'Picture-in-picture', picture);
+        const speedButton = button(row, 'speed', 'Playback speed', () => openSpeedMenu(closeMenu));
         button(row, 'size', 'Video size', () => {
             fit = (fit + 1) % 3;
             style('object-fit', ['contain', 'cover', 'fill'][fit]);
@@ -280,7 +279,6 @@
             rotate.hidden = !fullscreen();
             full.hidden = !!fullscreen();
             title.textContent = label(video);
-            icon(add, queue.has(video) ? 'check' : 'add', queue.has(video) ? 'Remove from playlist' : 'Add to playlist');
             updateControls();
             position();
             autoHide();
@@ -288,6 +286,10 @@
 
         function updateControls() {
             icon(play, video.paused ? 'play' : 'pause', video.paused ? 'Play' : 'Pause');
+            speedButton.classList.toggle('active', video.playbackRate !== 1);
+            const speedLabel = 'Playback speed (' + video.playbackRate + '×)';
+            speedButton.title = speedLabel;
+            speedButton.setAttribute('aria-label', speedLabel);
             previous.style.visibility = adjacent(-1) ? '' : 'hidden';
             next.style.visibility = adjacent(1) ? '' : 'hidden';
             updateTime();
@@ -548,8 +550,8 @@
             element('span', b, 'value', value);
             return b;
         }
-        function choices(title, values, current, selectValue) {
-            openMenu(title);
+        function choices(title, values, current, selectValue, close = settings) {
+            openMenu(title, close);
             for (const [value, label] of values) {
                 const b = option(label, current === value ? '✓' : '', () => {
                     closeMenu();
@@ -557,6 +559,23 @@
                 });
                 b.classList.toggle('active', current === value);
             }
+        }
+        function openSpeedMenu(close = settings) {
+            choices('Playback speed', [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4].map(v => [v, v + '×']),
+                video.playbackRate, v => { video.playbackRate = v; updateControls(); }, close);
+            const slider = element('input', menu);
+            slider.type = 'range';
+            slider.min = 0.25;
+            slider.max = 4;
+            slider.step = 0.05;
+            slider.value = video.playbackRate;
+            slider.setAttribute('aria-label', 'Fine-tune speed');
+            slider.oninput = () => {
+                video.playbackRate = slider.valueAsNumber;
+                menu.querySelector('strong').textContent = video.playbackRate + '×';
+                updateControls();
+            };
+            menu.children[0].after(slider);
         }
         function settings() {
             openMenu('Video player', closeMenu);
@@ -581,22 +600,7 @@
                 const value = video.videoHeight ? video.videoHeight + 'p · Website' : 'Website';
                 option('Quality', value, () => website('quality'), 'quality');
             }
-            option('Playback speed', video.playbackRate + '×', () => {
-                choices('Playback speed', [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4].map(v => [v, v + '×']),
-                    video.playbackRate, v => { video.playbackRate = v; });
-                const slider = element('input', menu);
-                slider.type = 'range';
-                slider.min = 0.25;
-                slider.max = 4;
-                slider.step = 0.05;
-                slider.value = video.playbackRate;
-                slider.setAttribute('aria-label', 'Fine-tune speed');
-                slider.oninput = () => {
-                    video.playbackRate = slider.valueAsNumber;
-                    menu.querySelector('strong').textContent = video.playbackRate + '×';
-                };
-                menu.children[0].after(slider);
-            }, 'speed');
+            option('Playback speed', video.playbackRate + '×', () => openSpeedMenu(settings), 'speed');
             const repeat = video.loop ? 'One' : repeatList ? 'List' : 'Off';
             option('Repeat', repeat, () => {
                 const modes = [['Off', 'Off'], ['One', 'Repeat one']];

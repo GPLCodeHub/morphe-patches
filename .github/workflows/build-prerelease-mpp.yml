@@ -42,8 +42,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MPP_PATH: ${{ steps.mpp.outputs.path }}
         run: |
-          TAG="v1.10.0-quetta.9"
-          NOTES="Pre-release test build (single merged patch combining Vid_Player.mpp assets/brave_resources.pak video player + gesture-only.mpp native fullscreen brightness & volume overlay; conflict-free with 220ms hold-forward for JS long-press 2x speed and menu scroll, and JS vertical brightness/volume handlers removed to avoid double-scaling). Built from branch feat/quetta-video-player."
+          TAG="v1.10.0-quetta.10"
+          NOTES="Pre-release test build (merged video player + native brightness & volume gestures; removed 'Add to playlist' button from the floating bar and replaced the fullscreen PiP button with a Playback Speed shortcut icon opening presets + slider directly). Built from branch feat/quetta-video-player."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$MPP_PATH" --clobber
           else

@@ -74,6 +74,8 @@ class BraveQuettaVideoPlayerPatchTest {
         assertFalse(text.contains("Video brightness"))
         assertFalse(text.contains("Video volume"))
         assertFalse(text.contains("STREAM_MUSIC"))
+        assertFalse(text.contains("button(bar, 'add'"))
+        assertTrue(text.contains("button(row, 'speed', 'Playback speed'"))
     }
 
     @Test
