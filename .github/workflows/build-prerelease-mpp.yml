@@ -42,8 +42,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MPP_PATH: ${{ steps.mpp.outputs.path }}
         run: |
-          TAG="v1.10.0-quetta.6"
-          NOTES="Pre-release test build (brightness & volume gesture fix learned from BareBrowser/bare-browser: Window.Callback wrapper ahead of child views, GestureDetector.SimpleOnGestureListener with re-anchor on scroll start, height*0.6f travel, API 28+ min/max STREAM_MUSIC steps with SecurityException guard, multi-touch ACTION_CANCEL, and top-centered bubble HUD with ProgressBar). Built from branch feat/quetta-video-player."
+          TAG="v1.10.0-quetta.7"
+          NOTES="Pre-release test build (brightness & volume gestures ONLY, using the proven v1.10.0-quetta.3 native FrameLayout overlay attached to android.R.id.content; removed speed, long-press, seek, lock, rotate, sleep, playlist, floating bar, JS bridge, and brave_resources.pak injection). Taps, horizontal swipes, and multi-touch forward to underlying player controls. Built from branch feat/quetta-video-player."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$MPP_PATH" --clobber
           else
