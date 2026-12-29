@@ -40,7 +40,13 @@ fun main() {
 private fun generatePatchList(version: String, patches: Set<Patch>) {
     val listJson = File("../patches-list.json")
 
-    val patchesMap = patches.sortedBy { it.name }.map { patch ->
+    val preferredOrder = listOf("Brave Enhanced Video Player")
+    val patchesMap = patches.sortedWith(
+        compareBy<Patch>(
+            { p -> preferredOrder.indexOf(p.name).let { if (it >= 0) it else Int.MAX_VALUE } },
+            { it.name.orEmpty() },
+        ),
+    ).map { patch ->
         JsonPatch(
             name = patch.name!!,
             description = patch.description,

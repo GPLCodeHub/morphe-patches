@@ -4,9 +4,9 @@ patches {
     about {
         name = "Brave and universal patches"
         description = "Brave Browser and universal Android patches"
-        author = "dh6k"
-        website = "https://github.com/dh6k/morphe-patches"
-        source = "git@github.com:dh6k/morphe-patches"
+        author = "GPLCodeHub"
+        website = "https://github.com/GPLCodeHub/morphe-patches"
+        source = "git@github.com:GPLCodeHub/morphe-patches"
         contact = ""
         license = "GPLv3"
     }

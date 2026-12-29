@@ -32,7 +32,7 @@ import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
-internal const val BRAVE_VIDEO_PLAYER_PATCH_NAME = "Quetta-style video player"
+internal const val BRAVE_VIDEO_PLAYER_PATCH_NAME = "Brave Enhanced Video Player"
 internal const val VIDEO_PLAYER_SCRIPT_RESOURCE = "brave/video-player.js"
 internal const val VIDEO_PLAYER_MARKER = "brave-video-controls-v1"
 internal const val BRAVE_RESOURCES_PAK_PATH = "assets/brave_resources.pak"
@@ -230,7 +230,7 @@ private fun loadVideoPlayerScript(): String {
 }
 
 private val braveQuettaVideoPlayerResourcesPatch: ResourcePatch = resourcePatch(
-    name = "Quetta-style video player resources",
+    name = "$BRAVE_VIDEO_PLAYER_PATCH_NAME resources",
     description = "Injects brave/video-player.js into Brave's assets/brave_resources.pak.",
     default = false,
 ) {
