@@ -344,7 +344,21 @@ val braveQuettaVideoPlayerPatch: BytecodePatch = bytecodePatch(
             mutableActivity.methods.add(method)
         }
 
-        // 2. Hook ChromeTabbedActivity.onPause()V
+        // 2. Hook ChromeTabbedActivity.onResume()V (fail-soft) to install Window.Callback wrapper early
+        val resumeTarget = findInHierarchy(CHROME_TABBED_ACTIVITY_CLASS, "onResume", emptyList(), "V")
+        val resumeHooked = if (resumeTarget != null) {
+            mutableClassDefBy(resumeTarget.first).methods.first {
+                it.name == "onResume" && it.parameterTypes.isEmpty() && it.returnType == "V"
+            }.addInstructions(
+                0,
+                "invoke-static/range {p0 .. p0}, $VIDEO_GESTURES_CLASS->resume($ACTIVITY_CLASS)V",
+            )
+            true
+        } else {
+            false
+        }
+
+        // 3. Hook ChromeTabbedActivity.onPause()V
         val pauseTarget = findInHierarchy(CHROME_TABBED_ACTIVITY_CLASS, "onPause", emptyList(), "V")
             ?: error("Unable to locate onPause()V in $CHROME_TABBED_ACTIVITY_CLASS hierarchy")
         mutableClassDefBy(pauseTarget.first).methods.first {
@@ -428,6 +442,7 @@ val braveQuettaVideoPlayerPatch: BytecodePatch = bytecodePatch(
         println(
             "[Quetta Video Player] Hooked touch=${touchTarget?.first?.type ?: "synthesized"}, " +
                 "compositorBackup=$compositorTouchHook, " +
+                "resume=${if (resumeHooked) resumeTarget?.first?.type else "skipped"}, " +
                 "pause=${pauseTarget.first.type}, observer=$WEB_CONTENTS_OBSERVER_PROXY_CLASS, " +
                 "videoFullscreen=$hasVideoFullscreenHook, delegateBackups=$delegateHooks",
         )
