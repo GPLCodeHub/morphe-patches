@@ -141,7 +141,12 @@
 
         let expanded = false, mini = false, locked = false, audio = false, rotated = false;
         let fit = 0, hideTimer, toastTimer, sleepTimer, sleepAt = 0, animation;
-        let drag, lastTap, holdTimer, tapTimer, gestureTime, repeatList = false;
+        let drag, lastTap, holdTimer, tapTimer, gestureTime, repeatList = false, menuNotified = false;
+        function notifyMenu(open) {
+            if (menuNotified === open) return;
+            menuNotified = open;
+            try { console.log(open ? '__bvp_menu:1' : '__bvp_menu:0'); } catch {}
+        }
         const original = new Map();
         function style(name, value) {
             if (!original.has(name)) original.set(name, [video.style.getPropertyValue(name), video.style.getPropertyPriority(name)]);
@@ -404,6 +409,7 @@
             headphones.classList.remove('active');
             icon(lock, 'unlock', 'Lock controls');
             menu.hidden = true;
+            notifyMenu(false);
             const index = document.adoptedStyleSheets.indexOf(native);
             if (index !== -1) document.adoptedStyleSheets.splice(index, 1);
             if (hideNative) video.removeAttribute(controlAttribute);
@@ -539,9 +545,11 @@
             element('strong', header, '', name);
             menu.hidden = false;
             menu.scrollTop = 0;
+            notifyMenu(true);
         }
         function closeMenu() {
             menu.hidden = true;
+            notifyMenu(false);
             show();
         }
         function option(name, value, handler, path) {

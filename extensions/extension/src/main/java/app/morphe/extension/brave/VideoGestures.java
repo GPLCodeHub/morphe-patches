@@ -46,6 +46,8 @@ import java.lang.ref.WeakReference;
 public final class VideoGestures {
 
     private static final String TAG = "VideoGestures";
+    private static final String MENU_OPEN_TOKEN = "__bvp_menu:1";
+    private static final String MENU_CLOSE_TOKEN = "__bvp_menu:0";
     private static final int STREAM_MUSIC = AudioManager.STREAM_MUSIC;
     private static final long HUD_HIDE_MS = 750L;
 
@@ -57,6 +59,7 @@ public final class VideoGestures {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile boolean sCallbacksRegistered;
     private static volatile boolean sDelegateFullscreen;
+    private static volatile boolean sMenuOpen;
     private static volatile WeakReference<Object> sFullscreenObserver = new WeakReference<>(null);
     private static volatile WeakReference<Object> sFullscreenVideo = new WeakReference<>(null);
     private static volatile WeakReference<Activity> sCurrentActivity = new WeakReference<>(null);
@@ -64,6 +67,24 @@ public final class VideoGestures {
     private static volatile WeakReference<Activity> sOverlayOwner = new WeakReference<>(null);
 
     private VideoGestures() {}
+
+    /** Called from {@code WebContentsDelegateAndroid.addMessageToConsole} when JS menu opens/closes. */
+    public static void onConsoleMessage(String message) {
+        if (message == null) return;
+        try {
+            if (MENU_OPEN_TOKEN.equals(message)) {
+                sMenuOpen = true;
+                GestureOverlayView overlay = sOverlay;
+                if (overlay != null) {
+                    MAIN.post(overlay::cancelActiveGesture);
+                }
+            } else if (MENU_CLOSE_TOKEN.equals(message)) {
+                sMenuOpen = false;
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "onConsoleMessage failed", t);
+        }
+    }
 
     /** Called right after {@code ChromeTabbedActivity.onResume()}/{@code super.onResume()}. */
     public static void onActivityResumed(Activity activity) {
@@ -189,6 +210,7 @@ public final class VideoGestures {
 
     private static void clearFullscreenAndDetach() {
         sDelegateFullscreen = false;
+        sMenuOpen = false;
         sFullscreenObserver.clear();
         sFullscreenVideo.clear();
         if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -267,6 +289,7 @@ public final class VideoGestures {
     }
 
     private static void detachOverlay() {
+        sMenuOpen = false;
         GestureOverlayView overlay = sOverlay;
         sOverlay = null;
         sOverlayOwner = new WeakReference<>(null);
@@ -405,6 +428,17 @@ public final class VideoGestures {
             return Math.round(value * density);
         }
 
+        void cancelActiveGesture() {
+            handler.removeCallbacks(holdForwardRunnable);
+            clearDownEvent();
+            if (gestureMode == GESTURE_BRIGHTNESS || gestureMode == GESTURE_VOLUME) {
+                scheduleHideHud();
+            }
+            if (gestureMode != GESTURE_FORWARDING) {
+                gestureMode = GESTURE_NONE;
+            }
+        }
+
         @Override
         public boolean onTouchEvent(MotionEvent event) {
             if (isForwarding || event == null) return false;
@@ -416,6 +450,23 @@ public final class VideoGestures {
                 }
 
                 int action = event.getActionMasked();
+                if (sMenuOpen) {
+                    handler.removeCallbacks(holdForwardRunnable);
+                    clearDownEvent();
+                    if (action == MotionEvent.ACTION_DOWN) {
+                        forwardTarget = null;
+                        gestureMode = GESTURE_FORWARDING;
+                        forwardDirect(event);
+                    } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                        forwardToTarget(event);
+                        forwardTarget = null;
+                        gestureMode = GESTURE_NONE;
+                    } else {
+                        forwardToTarget(event);
+                    }
+                    return true;
+                }
+
                 float x = event.getX();
                 float y = event.getY();
 

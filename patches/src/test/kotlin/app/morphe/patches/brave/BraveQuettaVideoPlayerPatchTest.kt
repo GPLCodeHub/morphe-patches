@@ -76,6 +76,8 @@ class BraveQuettaVideoPlayerPatchTest {
         assertFalse(text.contains("STREAM_MUSIC"))
         assertFalse(text.contains("button(bar, 'add'"))
         assertTrue(text.contains("button(row, 'speed', 'Playback speed'"))
+        assertTrue(text.contains("__bvp_menu:1"))
+        assertTrue(text.contains("__bvp_menu:0"))
     }
 
     @Test

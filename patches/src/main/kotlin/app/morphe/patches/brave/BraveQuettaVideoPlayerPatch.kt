@@ -311,9 +311,12 @@ val braveQuettaVideoPlayerPatch: BytecodePatch = bytecodePatch(
             "invoke-static/range {p0 .. p0}, $VIDEO_GESTURES_CLASS->onActivityPaused($ACTIVITY_CLASS)V",
         )
 
-        // 3. Hook enterFullscreenModeForTab / exitFullscreenModeForTab on all matching delegates.
+        // 3. Hook enterFullscreenModeForTab / exitFullscreenModeForTab / addMessageToConsole on
+        //    all matching delegates (*WebContentsDelegateAndroid* and *FullscreenHtmlApiHandler*).
         var delegateHooks = 0
+        var consoleHooks = 0
         val fullscreenTargets = mutableListOf<Pair<ClassDef, String>>()
+        val consoleTargets = mutableListOf<Pair<ClassDef, String>>()
         classDefForEach { classDef ->
             val type = classDef.type
             if (!type.contains("WebContentsDelegateAndroid") && !type.contains("FullscreenHtmlApiHandler")) {
@@ -325,6 +328,13 @@ val braveQuettaVideoPlayerPatch: BytecodePatch = bytecodePatch(
                 }
                 if (method.name == "enterFullscreenModeForTab" || method.name == "exitFullscreenModeForTab") {
                     fullscreenTargets += classDef to "${method.name}${method.parameterTypes.joinToString("")}${method.returnType}"
+                } else if (
+                    type.contains("WebContentsDelegateAndroid") &&
+                    method.name == "addMessageToConsole" &&
+                    method.parameterTypes.map { p -> p.toString() } == listOf("I", "Ljava/lang/String;", "I", "Ljava/lang/String;") &&
+                    method.returnType == "Z"
+                ) {
+                    consoleTargets += classDef to "${method.name}${method.parameterTypes.joinToString("")}${method.returnType}"
                 }
             }
         }
@@ -339,6 +349,16 @@ val braveQuettaVideoPlayerPatch: BytecodePatch = bytecodePatch(
             }
             targetMethod.addInstructions(0, "invoke-static {}, $VIDEO_GESTURES_CLASS->$signal()V")
             delegateHooks++
+        }
+        for ((targetClass, key) in consoleTargets) {
+            val targetMethod = mutableClassDefBy(targetClass).methods.firstOrNull {
+                "${it.name}${it.parameterTypes.joinToString("")}${it.returnType}" == key
+            } ?: continue
+            targetMethod.addInstructions(
+                0,
+                "invoke-static/range {p2 .. p2}, $VIDEO_GESTURES_CLASS->onConsoleMessage(Ljava/lang/String;)V",
+            )
+            consoleHooks++
         }
 
         // 4. Optional fail-soft backup hooks on WebContentsObserverProxy.
@@ -390,7 +410,7 @@ val braveQuettaVideoPlayerPatch: BytecodePatch = bytecodePatch(
         println(
             "[Quetta Video Player] Merged pak player + native gestures: " +
                 "resume=${resumeOwner.type}@$resumeInsertAt, pause=${pauseOwner.type}, " +
-                "delegateFullscreen=$delegateHooks, observerBackups=$observerHooks",
+                "delegateFullscreen=$delegateHooks, consoleMenuSync=$consoleHooks, observerBackups=$observerHooks",
         )
     }
 }
