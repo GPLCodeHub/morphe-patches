@@ -403,6 +403,27 @@ val braveQuettaVideoPlayerPatch: BytecodePatch = bytecodePatch(
             }
         }
 
+        // 5. Optional fail-soft suppression of Chromium's "Drag from top... to exit full screen" bubble.
+        var bubbleHooks = 0
+        classesByType["Lorg/chromium/chrome/browser/ui/ExclusiveAccessBubble;"]?.let { bubbleClass ->
+            val mutableBubble = mutableClassDefBy(bubbleClass)
+            mutableBubble.methods.firstOrNull {
+                it.name == "show" && it.parameterTypes.isEmpty() && it.returnType == "V" && it.implementation != null
+            }?.let { m ->
+                m.addInstructions(0, "return-void")
+                bubbleHooks++
+            }
+            mutableBubble.methods.firstOrNull {
+                it.name == "update" &&
+                    it.parameterTypes.map { p -> p.toString() } == listOf("Ljava/lang/String;", "Z") &&
+                    it.returnType == "V" &&
+                    it.implementation != null
+            }?.let { m ->
+                m.addInstructions(0, "return-void")
+                bubbleHooks++
+            }
+        }
+
         check(delegateHooks > 0 || observerHooks > 0) {
             "Unable to locate any fullscreen enter/exit hooks in target Brave APK"
         }
@@ -410,7 +431,8 @@ val braveQuettaVideoPlayerPatch: BytecodePatch = bytecodePatch(
         println(
             "[Quetta Video Player] Merged pak player + native gestures: " +
                 "resume=${resumeOwner.type}@$resumeInsertAt, pause=${pauseOwner.type}, " +
-                "delegateFullscreen=$delegateHooks, consoleMenuSync=$consoleHooks, observerBackups=$observerHooks",
+                "delegateFullscreen=$delegateHooks, consoleMenuSync=$consoleHooks, " +
+                "observerBackups=$observerHooks, suppressedExitBubble=$bubbleHooks",
         )
     }
 }

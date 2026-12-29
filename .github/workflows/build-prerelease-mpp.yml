@@ -42,8 +42,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MPP_PATH: ${{ steps.mpp.outputs.path }}
         run: |
-          TAG="v1.10.0-quetta.11"
-          NOTES="Pre-release test build (fixes volume/brightness gesture conflict while scrolling fullscreen Settings and Playback Speed menus by syncing menu open/close state from JS via WebContentsDelegateAndroid.addMessageToConsole and immediately forwarding touches when any menu is open). Built from branch feat/quetta-video-player."
+          TAG="v1.10.0-quetta.12"
+          NOTES="Pre-release test build (sets fullscreen video to 'Fit to screen' / object-fit: contain by default, and suppresses Chromium's 'Drag from top and swipe from the left or right edge to exit full screen.' bubble via ExclusiveAccessBubble). Built from branch feat/quetta-video-player."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$MPP_PATH" --clobber
           else

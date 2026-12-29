@@ -376,6 +376,8 @@
         }
         function enter() {
             if (mini) stopMini();
+            fit = 0;
+            style('object-fit', 'contain');
             host.hidePopover();
             // Chromium makes siblings of a fullscreen video inert. A modal
             // dialog keeps the controls interactive without moving the video.
