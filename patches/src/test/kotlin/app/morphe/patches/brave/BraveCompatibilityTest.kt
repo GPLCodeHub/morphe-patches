@@ -98,7 +98,7 @@ class BraveCompatibilityTest {
             Triple(braveStartupPerformanceOptimizationPatch, false, true),
             Triple(braveNtpFourColumnTilesPatch, true, false),
             Triple(customNtpWallpaperPatch, true, true),
-            Triple(braveQuettaVideoPlayerPatch, true, false),
+            Triple(braveQuettaVideoPlayerPatch, true, true),
         )
 
         for ((patch, stableExperimental, hasResourceDependency) in bravePatches) {
